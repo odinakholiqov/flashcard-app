@@ -7,7 +7,7 @@ from django.views.generic.base import TemplateView
 from django.shortcuts import render
 from django.contrib import messages
 
-GITHUB_OAUTH_CALLBACK_URL = "http://127.0.0.1:8000/accounts/callback"
+GITHUB_OAUTH_CALLBACK_URL = "https://odinakholikov.pythonanywhere.com/accounts/callback"
 GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_OAUTH_CLIENT_ID = "92a43957160b4a678c9b"
 GITHUB_OAUTH_CLIENT_SECRET = "44c1daa0f23016b7696721c24e90610d8aa0830e"
