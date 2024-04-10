@@ -1,0 +1,8 @@
+
+<div>
+    {% if user.is_authenticated %}
+        <h1>Welcome {{ user }}</h1>
+    {% else %}
+        <h1>Sorry, try later</h1>
+    {% endif %}
+</div>
