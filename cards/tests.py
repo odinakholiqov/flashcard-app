@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.urls import reverse
 
@@ -135,3 +137,26 @@ class BoxPageTests(TestCase):
 
     def test_unknown_answer_moves_card_to_first_box(self):
         self.assert_answer_moves_card(solved="False", expected_box=1)
+
+    def assert_answer_without_referer_returns_to_box(self, solved, expected_box):
+        with patch.object(
+            Card, "move", autospec=True, side_effect=Card.move
+        ) as move:
+            response = self.client.post(
+                self.url, {"card_id": self.card.pk, "solved": solved}
+            )
+
+        self.assertRedirects(response, self.url)
+        move.assert_called_once()
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, expected_box)
+
+    def test_known_answer_without_referer_returns_to_box(self):
+        self.assert_answer_without_referer_returns_to_box(
+            solved="True", expected_box=3
+        )
+
+    def test_unknown_answer_without_referer_returns_to_box(self):
+        self.assert_answer_without_referer_returns_to_box(
+            solved="False", expected_box=1
+        )
