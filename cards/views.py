@@ -1,6 +1,8 @@
 import random
+from django.http import Http404
 from django.urls import reverse_lazy
 from django.shortcuts import get_object_or_404, redirect
+from . import models
 from .models import Card
 from .forms import CardCheckForm
 from django.views.generic import (
@@ -28,6 +30,11 @@ class CardUpdateView(CardCreateView, UpdateView):
 class BoxView(CardListView):
     template_name = "cards/box.html"
     form_class = CardCheckForm
+
+    def dispatch(self, request, *args, **kwargs):
+        if kwargs["box_num"] not in models.BOXES:
+            raise Http404("Box does not exist")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
         return Card.objects.filter(box=self.kwargs["box_num"])

@@ -5,6 +5,8 @@ from django.urls import reverse
 
 from .models import Card
 
+MISSING_BOXES = (0, 6, 99)
+
 
 class CardMoveTests(TestCase):
     def assert_moves(self, start, solved, expected):
@@ -160,3 +162,41 @@ class BoxPageTests(TestCase):
         self.assert_answer_without_referer_returns_to_box(
             solved="False", expected_box=1
         )
+
+    def test_answer_at_missing_box_is_not_found_and_keeps_card(self):
+        for number in MISSING_BOXES:
+            for solved in ("True", "False"):
+                with self.subTest(box=number, solved=solved):
+                    response = self.client.post(
+                        reverse("box", args=[number]),
+                        {"card_id": self.card.pk, "solved": solved},
+                    )
+
+                    self.assertEqual(response.status_code, 404)
+                    self.card.refresh_from_db()
+                    self.assertEqual(self.card.box, 2)
+
+
+class BoxNumberTests(TestCase):
+    def assert_box_status(self, number, expected):
+        response = self.client.get(reverse("box", args=[number]))
+        self.assertEqual(response.status_code, expected)
+
+    def test_missing_boxes_are_not_found(self):
+        for number in MISSING_BOXES:
+            with self.subTest(box=number):
+                self.assert_box_status(number, 404)
+
+    def test_valid_boxes_open_with_and_without_cards(self):
+        for number in range(1, 6):
+            with self.subTest(box=number, cards=0):
+                self.assert_box_status(number, 200)
+
+            Card.objects.create(question="Q", answer="A", box=number)
+            with self.subTest(box=number, cards=1):
+                self.assert_box_status(number, 200)
+
+    def test_valid_numbers_come_from_boxes(self):
+        with patch("cards.models.BOXES", range(2, 6)):
+            self.assert_box_status(1, 404)
+            self.assert_box_status(2, 200)
