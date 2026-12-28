@@ -163,6 +163,48 @@ class BoxPageTests(TestCase):
             solved="False", expected_box=1
         )
 
+    def test_repeated_known_answer_moves_card_only_once(self):
+        box_page = f"http://testserver{self.url}"
+        for _ in range(2):
+            response = self.client.post(
+                self.url,
+                {"card_id": self.card.pk, "solved": "True"},
+                HTTP_REFERER=box_page,
+            )
+            self.assertRedirects(response, box_page)
+
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, 3)
+
+    def test_unknown_answer_from_old_box_page_is_ignored(self):
+        box_page = f"http://testserver{self.url}"
+        response = self.client.post(
+            self.url,
+            {"card_id": self.card.pk, "solved": "True"},
+            HTTP_REFERER=box_page,
+        )
+        self.assertRedirects(response, box_page)
+
+        response = self.client.post(
+            self.url,
+            {"card_id": self.card.pk, "solved": "False"},
+            HTTP_REFERER=box_page,
+        )
+
+        self.assertRedirects(response, box_page)
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, 3)
+
+    def test_ignored_answer_without_referer_returns_to_box(self):
+        self.client.post(self.url, {"card_id": self.card.pk, "solved": "True"})
+        response = self.client.post(
+            self.url, {"card_id": self.card.pk, "solved": "True"}
+        )
+
+        self.assertRedirects(response, self.url)
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, 3)
+
     def test_answer_at_missing_box_is_not_found_and_keeps_card(self):
         for number in MISSING_BOXES:
             for solved in ("True", "False"):
