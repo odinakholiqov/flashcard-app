@@ -1,3 +1,137 @@
 from django.test import TestCase
+from django.urls import reverse
 
-# Create your tests here.
+from .models import Card
+
+
+class CardMoveTests(TestCase):
+    def assert_moves(self, start, solved, expected):
+        card = Card.objects.create(question="Q", answer="A", box=start)
+        card.move(solved)
+        card.refresh_from_db()
+        self.assertEqual(card.box, expected)
+
+    def test_solved_card_goes_up_one_box(self):
+        self.assert_moves(start=2, solved=True, expected=3)
+
+    def test_unsolved_card_goes_back_to_first_box(self):
+        self.assert_moves(start=3, solved=False, expected=1)
+
+    def test_solved_card_in_last_box_stays_there(self):
+        self.assert_moves(start=5, solved=True, expected=5)
+
+
+class CardListPageTests(TestCase):
+    def test_lists_cards_from_all_boxes(self):
+        Card.objects.create(question="First question", answer="A", box=1)
+        Card.objects.create(question="Fourth question", answer="A", box=4)
+
+        response = self.client.get(reverse("card-list"))
+
+        self.assertContains(response, "First question")
+        self.assertContains(response, "Fourth question")
+
+
+class CardCreatePageTests(TestCase):
+    def test_shows_empty_form(self):
+        response = self.client.get(reverse("card-create"))
+
+        self.assertContains(response, "Create New Card")
+        self.assertContains(response, 'name="question"')
+        self.assertContains(response, 'name="answer"')
+        self.assertContains(response, 'name="box"')
+
+    def test_saves_card_and_returns_to_create_page(self):
+        response = self.client.post(
+            reverse("card-create"),
+            {"question": "New question", "answer": "New answer", "box": 2},
+        )
+
+        self.assertRedirects(response, reverse("card-create"))
+        card = Card.objects.get()
+        self.assertEqual(
+            (card.question, card.answer, card.box),
+            ("New question", "New answer", 2),
+        )
+
+
+class CardEditPageTests(TestCase):
+    def setUp(self):
+        self.card = Card.objects.create(
+            question="Old question", answer="Old answer", box=3
+        )
+        self.url = reverse("card-update", args=[self.card.pk])
+
+    def test_shows_form_filled_with_card(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Edit Card")
+        self.assertContains(response, 'value="Old question"')
+        self.assertContains(response, 'value="Old answer"')
+        self.assertContains(
+            response, '<option value="3" selected>3</option>', html=True
+        )
+
+    def test_saves_changes_and_returns_to_card_list(self):
+        response = self.client.post(
+            self.url,
+            {"question": "New question", "answer": "New answer", "box": 4},
+        )
+
+        self.assertRedirects(response, reverse("card-list"))
+        # get() also proves that the edit did not create a second card.
+        card = Card.objects.get()
+        self.assertEqual(
+            (card.pk, card.question, card.answer, card.box),
+            (self.card.pk, "New question", "New answer", 4),
+        )
+
+
+class BoxPageTests(TestCase):
+    def setUp(self):
+        self.card = Card.objects.create(
+            question="Question in box", answer="A", box=2
+        )
+        self.url = reverse("box", args=[2])
+
+    def test_shows_only_cards_in_that_box_with_answer_buttons(self):
+        Card.objects.create(question="Question elsewhere", answer="A", box=4)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Question in box")
+        self.assertNotContains(response, "Question elsewhere")
+        self.assertContains(
+            response,
+            f'<input type="hidden" name="card_id" value="{self.card.pk}">',
+            count=2,
+            html=True,
+        )
+        for solved in ("True", "False"):
+            self.assertContains(
+                response,
+                f'<input type="hidden" name="solved" value="{solved}">',
+                count=1,
+                html=True,
+            )
+
+    def assert_answer_moves_card(self, solved, expected_box):
+        # The view redirects to the referer, which browsers send as a full URL.
+        box_page = f"http://testserver{self.url}"
+
+        response = self.client.post(
+            self.url,
+            {"card_id": self.card.pk, "solved": solved},
+            HTTP_REFERER=box_page,
+        )
+
+        self.assertRedirects(response, box_page)
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, expected_box)
+        self.assertNotContains(self.client.get(self.url), "Question in box")
+
+    def test_known_answer_moves_card_up(self):
+        self.assert_answer_moves_card(solved="True", expected_box=3)
+
+    def test_unknown_answer_moves_card_to_first_box(self):
+        self.assert_answer_moves_card(solved="False", expected_box=1)
