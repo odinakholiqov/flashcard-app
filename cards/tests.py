@@ -119,6 +119,79 @@ class BoxPageTests(TestCase):
                 html=True,
             )
 
+    def test_shows_one_card_from_box_with_several_cards(self):
+        self.card.delete()
+        cards = [
+            Card.objects.create(question="Question A", answer="Answer A", box=2),
+            Card.objects.create(question="Question B", answer="Answer B", box=2),
+            Card.objects.create(question="Question C", answer="Answer C", box=2),
+        ]
+        Card.objects.create(
+            question="Question elsewhere", answer="Answer elsewhere", box=4
+        )
+
+        for shown in cards:
+            with self.subTest(shown=shown.question):
+                with patch("cards.views.random.choice", return_value=shown) as choice:
+                    response = self.client.get(self.url)
+
+                self.assertCountEqual(choice.call_args.args[0], cards)
+                self.assertContains(response, "<article", count=1)
+                self.assertContains(response, shown.question, count=1)
+                for other in cards:
+                    if other != shown:
+                        self.assertNotContains(response, other.question)
+                self.assertNotContains(response, "Question elsewhere")
+                self.assertContains(response, "<mark>3</mark> Cards left in box.")
+                self.assertContains(
+                    response,
+                    (
+                        "<details><summary>Reveal Answer</summary>"
+                        f"<p>{shown.answer}</p></details>"
+                    ),
+                    count=1,
+                    html=True,
+                )
+                self.assertContains(response, shown.answer, count=1)
+                self.assertContains(
+                    response,
+                    f'<input type="hidden" name="card_id" value="{shown.pk}">',
+                    count=2,
+                    html=True,
+                )
+
+    def test_answer_shows_remaining_card_then_empty_box(self):
+        for solved in ("True", "False"):
+            with self.subTest(solved=solved):
+                Card.objects.all().delete()
+                answered = Card.objects.create(
+                    question="Answered question", answer="A1", box=2
+                )
+                remaining = Card.objects.create(
+                    question="Remaining question", answer="A2", box=2
+                )
+
+                response = self.client.post(
+                    self.url,
+                    {"card_id": answered.pk, "solved": solved},
+                    follow=True,
+                )
+
+                self.assertRedirects(response, self.url)
+                self.assertContains(response, "<mark>1</mark> Card left in box.")
+                self.assertContains(response, "Remaining question", count=1)
+                self.assertNotContains(response, "Answered question")
+
+                response = self.client.post(
+                    self.url,
+                    {"card_id": remaining.pk, "solved": solved},
+                    follow=True,
+                )
+
+                self.assertRedirects(response, self.url)
+                self.assertContains(response, "<mark>0</mark> Cards left in box.")
+                self.assertNotContains(response, "<article")
+
     def assert_answer_moves_card(self, solved, expected_box):
         # The view redirects to the referer, which browsers send as a full URL.
         box_page = f"http://testserver{self.url}"
@@ -250,6 +323,26 @@ class BoxPageTests(TestCase):
                     self.assertEqual(response.status_code, 404)
                     self.card.refresh_from_db()
                     self.assertEqual(self.card.box, 2)
+
+
+class EmptyBoxPageTests(TestCase):
+    def test_shows_zero_cards_and_no_question_or_buttons(self):
+        Card.objects.create(
+            question="Question elsewhere", answer="Answer elsewhere", box=4
+        )
+
+        response = self.client.get(reverse("box", args=[2]))
+
+        self.assertContains(response, "<mark>0</mark> Cards left in box.")
+        for absent in (
+            "Question elsewhere",
+            "<article",
+            "<details",
+            'name="card_id"',
+            'type="submit"',
+        ):
+            with self.subTest(absent=absent):
+                self.assertNotContains(response, absent)
 
 
 class BoxNumberTests(TestCase):
