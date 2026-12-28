@@ -205,6 +205,39 @@ class BoxPageTests(TestCase):
         self.card.refresh_from_db()
         self.assertEqual(self.card.box, 3)
 
+    def assert_first_saved_answer_wins(self, saved, late, expected_box):
+        original_move = Card.move
+
+        def move_after_other_answer(card, solved):
+            # Both requests have read box 2 here; the other one saves first.
+            with patch.object(Card, "move", original_move):
+                self.client.post(
+                    self.url, {"card_id": self.card.pk, "solved": saved}
+                )
+            return original_move(card, solved)
+
+        with patch.object(
+            Card, "move", autospec=True, side_effect=move_after_other_answer
+        ) as move:
+            response = self.client.post(
+                self.url, {"card_id": self.card.pk, "solved": late}
+            )
+
+        move.assert_called_once()
+        self.assertRedirects(response, self.url)
+        self.card.refresh_from_db()
+        self.assertEqual(self.card.box, expected_box)
+
+    def test_overlapping_unknown_answer_keeps_saved_known_answer(self):
+        self.assert_first_saved_answer_wins(
+            saved="True", late="False", expected_box=3
+        )
+
+    def test_overlapping_known_answer_keeps_saved_unknown_answer(self):
+        self.assert_first_saved_answer_wins(
+            saved="False", late="True", expected_box=1
+        )
+
     def test_answer_at_missing_box_is_not_found_and_keeps_card(self):
         for number in MISSING_BOXES:
             for solved in ("True", "False"):
