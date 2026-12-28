@@ -22,7 +22,12 @@ class Card(models.Model):
         new_box = self.box + 1 if solved else BOXES[0]
 
         if new_box in BOXES:
-            self.box = new_box
-            self.save()
+            # Another answer may have moved the card since it was read, so the
+            # box is checked in the same statement that changes it.
+            moved = Card.objects.filter(pk=self.pk, box=self.box).update(
+                box=new_box
+            )
+            if moved:
+                self.box = new_box
 
         return self
